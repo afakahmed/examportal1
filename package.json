@@ -1,10 +1,11 @@
 {
-  "name": "javagoat-exam-portal",
+  "name": "java-goat-exam-portal",
   "version": "1.0.0",
+  "description": "JavaGoat Exam Portal - Production Ready Node.js Application for Render Deployment",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "nodemon server.js"
   },
   "engines": {
     "node": ">=18.0.0"
