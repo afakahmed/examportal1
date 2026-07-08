@@ -1,57 +1,51 @@
 /**
  * JavaGoat Exam Portal - Backend Server
- * Production Ready Node.js, Express, MongoDB Application
- * Strictly adheres to Render deployment constraints.
+ * Production-ready Node.js, Express, MongoDB (Mongoose) Application
+ * Deployed on Render.com
  */
 
 // ==========================================
-// 1. IMPORTS AND ENVIRONMENT CONFIGURATION
+// 1. IMPORTS AND INITIAL CONFIGURATION
 // ==========================================
-require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const session = require('express-session');
 const MongoStore = require('connect-mongo');
-const path = require('path');
 const bcrypt = require('bcryptjs');
-const crypto = require('crypto');
+const path = require('path');
 
-// Initialize Express App
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // ==========================================
-// 2. MIDDLEWARE CONFIGURATION
+// 2. MIDDLEWARE & PAYLOAD CONFIGURATION
 // ==========================================
-
 // Configure Express to accept large payloads (Base64 files up to 50mb)
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
-// Set View Engine to EJS
+// Set EJS as View Engine
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 
-// Serve Static Files (if any, though UI is primarily in single EJS)
-app.use(express.static(path.join(__dirname, 'public')));
-
 // ==========================================
-// 3. DATABASE CONNECTION
+// 3. DATABASE CONNECTION (MONGODB)
 // ==========================================
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/javagoat';
-
 mongoose.connect(MONGODB_URI, {
     useNewUrlParser: true,
     useUnifiedTopology: true
-})
-.then(() => console.log('[DB] MongoDB Connected Successfully'))
-.catch(err => console.error('[DB] MongoDB Connection Error:', err));
+}).then(() => {
+    console.log('[DB] MongoDB Connected Successfully');
+    seedDatabase(); // Seed initial data on connection
+}).catch(err => {
+    console.error('[DB] MongoDB Connection Error:', err);
+    process.exit(1);
+});
 
 // ==========================================
 // 4. SESSION CONFIGURATION (RENDER READY)
 // ==========================================
-const SESSION_SECRET = process.env.SESSION_SECRET || 'java-goat-default-secret';
-
 const sessionStore = MongoStore.create({
     mongoUrl: MONGODB_URI,
     collectionName: 'sessions',
@@ -59,749 +53,514 @@ const sessionStore = MongoStore.create({
 });
 
 app.use(session({
-    secret: SESSION_SECRET,
+    secret: process.env.SESSION_SECRET || 'javagoatsecret',
     resave: false,
     saveUninitialized: false,
     store: sessionStore,
     cookie: {
+        maxAge: 1000 * 60 * 60 * 24 * 14,
         sameSite: 'lax',
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        maxAge: 1000 * 60 * 60 * 24 // 1 Day
+        secure: process.env.NODE_ENV === 'production'
     }
 }));
 
 // ==========================================
-// 5. DATABASE MODELS (SCHEMAS)
+// 5. MONGOOSE SCHEMAS & MODELS
 // ==========================================
 
-/**
- * Department Schema
- * Represents academic departments.
- */
-const DepartmentSchema = new mongoose.Schema({
-    name: {
-        type: String,
-        required: true,
-        unique: true,
-        trim: true
-    }
+// --- Department Model ---
+const departmentSchema = new mongoose.Schema({
+    name: { type: String, required: true, unique: true, trim: true }
 }, { timestamps: true });
-const Department = mongoose.model('Department', DepartmentSchema);
+const Department = mongoose.model('Department', departmentSchema);
 
-/**
- * User Schema
- * Handles both Admin and Student roles.
- */
-const UserSchema = new mongoose.Schema({
-    name: {
-        type: String,
-        required: true,
-        trim: true
-    },
-    email: {
-        type: String,
-        required: true,
-        unique: true,
-        lowercase: true,
-        trim: true
-    },
-    password: {
-        type: String,
-        required: true
-    },
-    role: {
-        type: String,
-        enum: ['admin', 'student'],
-        default: 'student'
-    },
-    department: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Department'
-    },
-    studentId: {
-        type: String,
-        unique: true,
-        sparse: true
-    },
-    profilePhoto: {
-        type: String,
-        default: ''
-    }
+// --- User Model ---
+const userSchema = new mongoose.Schema({
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    password: { type: String, required: true },
+    role: { type: String, enum: ['admin', 'student'], default: 'student' },
+    department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', default: null },
+    studentId: { type: String, default: null, unique: true, sparse: true },
+    profilePhoto: { type: String, default: '' } // Base64 String
 }, { timestamps: true });
 
-// Pre-save hook for password hashing and Student ID generation
-UserSchema.pre('save', async function(next) {
-    try {
-        // Hash password if modified
-        if (this.isModified('password')) {
-            const salt = await bcrypt.genSalt(10);
-            this.password = await bcrypt.hash(this.password, salt);
+// Pre-save hook to auto-generate Student IDs formatted as ST0001
+userSchema.pre('save', async function(next) {
+    if (this.isNew && this.role === 'student') {
+        try {
+            const lastStudent = await User.findOne({ role: 'student' }).sort({ studentId: -1 });
+            if (lastStudent && lastStudent.studentId) {
+                const lastNum = parseInt(lastStudent.studentId.replace('ST', ''));
+                this.studentId = 'ST' + String(lastNum + 1).padStart(4, '0');
+            } else {
+                this.studentId = 'ST0001';
+            }
+        } catch (err) {
+            return next(err);
         }
-        
-        // Auto-generate Student ID if new student
-        if (this.isNew && this.role === 'student') {
-            const count = await mongoose.model('User').countDocuments({ role: 'student' });
-            this.studentId = 'ST' + String(count + 1).padStart(4, '0');
-        }
-        next();
-    } catch (error) {
-        next(error);
     }
+    next();
 });
-const User = mongoose.model('User', UserSchema);
+const User = mongoose.model('User', userSchema);
 
-/**
- * Exam Schema
- * Contains MCQ and File based questions.
- */
-const ExamSchema = new mongoose.Schema({
-    title: {
-        type: String,
-        required: true
-    },
-    description: {
-        type: String
-    },
-    department: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Department',
-        required: true
-    },
-    duration: {
-        type: Number, // in minutes
-        required: true
-    },
-    passingPercentage: {
-        type: Number,
-        default: 50
-    },
-    questions: [{
-        type: {
-            type: String,
-            enum: ['mcq', 'file'],
-            required: true
-        },
-        questionText: {
-            type: String
-        },
-        questionFile: {
-            type: String // Base64 String
-        },
-        options: [{
-            type: String
-        }],
-        correctAnswer: {
-            type: String
-        },
-        marks: {
-            type: Number,
-            default: 1
-        }
-    }],
-    createdBy: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
-    },
-    isActive: {
-        type: Boolean,
-        default: true
-    }
-}, { timestamps: true });
-const Exam = mongoose.model('Exam', ExamSchema);
+// --- Exam Model ---
+const questionSchema = new mongoose.Schema({
+    type: { type: String, enum: ['mcq', 'file'], required: true },
+    questionText: { type: String, required: true },
+    questionFile: { type: String, default: '' }, // Base64 for admin uploaded file questions
+    options: { type: [String], default: [] },
+    correctAnswer: { type: String, default: '' },
+    marks: { type: Number, required: true, default: 0 }
+}, { _id: true });
 
-/**
- * Submission Schema
- * Records student answers and scoring.
- */
-const SubmissionSchema = new mongoose.Schema({
-    exam: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Exam',
-        required: true
-    },
-    user: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        required: true
-    },
-    answers: [{
-        questionIndex: {
-            type: Number
-        },
-        selectedAnswer: {
-            type: String
-        },
-        answerFile: {
-            type: String // Base64 String
-        }
-    }],
-    score: {
-        type: Number,
-        default: 0
-    },
-    totalMarks: {
-        type: Number,
-        required: true
-    },
-    percentage: {
-        type: Number,
-        default: 0
-    },
-    passed: {
-        type: Boolean,
-        default: false
-    },
-    needsManualGrading: {
-        type: Boolean,
-        default: false
-    },
-    startedAt: {
-        type: Date
-    },
-    submittedAt: {
-        type: Date
-    },
-    timeTaken: {
-        type: Number // in seconds
-    },
-    isSubmitted: {
-        type: Boolean,
-        default: false
-    },
-    manualGradeOverride: {
-        type: Number
-    }
+const examSchema = new mongoose.Schema({
+    title: { type: String, required: true, trim: true },
+    description: { type: String, default: '' },
+    department: { type: mongoose.Schema.Types.ObjectId, ref: 'Department', required: true },
+    duration: { type: Number, required: true, default: 60 }, // in minutes
+    passingPercentage: { type: Number, required: true, default: 50 },
+    questions: [questionSchema],
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    isActive: { type: Boolean, default: true }
 }, { timestamps: true });
-const Submission = mongoose.model('Submission', SubmissionSchema);
+const Exam = mongoose.model('Exam', examSchema);
 
-/**
- * Video Schema
- * YouTube links for learning.
- */
-const VideoSchema = new mongoose.Schema({
-    title: {
-        type: String,
-        required: true
-    },
-    youtubeUrl: {
-        type: String,
-        required: true
-    }
-}, { timestamps: true });
-const Video = mongoose.model('Video', VideoSchema);
+// --- Submission Model ---
+const answerSchema = new mongoose.Schema({
+    questionIndex: { type: Number, required: true },
+    selectedAnswer: { type: String, default: '' }, // For MCQ
+    answerFile: { type: String, default: '' } // Base64 for Student File Upload
+}, { _id: false });
 
-/**
- * Message Schema
- * Admin to Student communications.
- */
-const MessageSchema = new mongoose.Schema({
-    subject: {
-        type: String,
-        required: true
-    },
-    body: {
-        type: String,
-        required: true
-    },
-    toStudent: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
-    },
-    fromAdmin: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User'
-    },
-    read: {
-        type: Boolean,
-        default: false
-    }
+const submissionSchema = new mongoose.Schema({
+    exam: { type: mongoose.Schema.Types.ObjectId, ref: 'Exam', required: true },
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    answers: [answerSchema],
+    score: { type: Number, default: 0 },
+    totalMarks: { type: Number, default: 0 },
+    percentage: { type: Number, default: 0 },
+    passed: { type: Boolean, default: false },
+    needsManualGrading: { type: Boolean, default: false },
+    startedAt: { type: Date, default: Date.now },
+    submittedAt: { type: Date, default: null },
+    timeTaken: { type: Number, default: 0 }, // in seconds
+    isSubmitted: { type: Boolean, default: false }
 }, { timestamps: true });
-const Message = mongoose.model('Message', MessageSchema);
+const Submission = mongoose.model('Submission', submissionSchema);
+
+// --- Video Model ---
+const videoSchema = new mongoose.Schema({
+    title: { type: String, required: true },
+    youtubeUrl: { type: String, required: true }
+}, { timestamps: true });
+const Video = mongoose.model('Video', videoSchema);
+
+// --- Message Model ---
+const messageSchema = new mongoose.Schema({
+    subject: { type: String, required: true },
+    body: { type: String, required: true },
+    toStudent: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    fromAdmin: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    isRead: { type: Boolean, default: false }
+}, { timestamps: true });
+const Message = mongoose.model('Message', messageSchema);
 
 // ==========================================
 // 6. AUTHENTICATION MIDDLEWARE
 // ==========================================
-
-/**
- * Middleware: isAuth
- * Ensures user is logged in.
- */
-const isAuth = async (req, res, next) => {
-    if (!req.session.userId) {
-        return res.status(401).json({ msg: 'Unauthorized: Please login' });
-    }
-    try {
-        req.user = await User.findById(req.session.userId);
-        if (!req.user) return res.status(401).json({ msg: 'Unauthorized: User not found' });
-        next();
-    } catch (err) {
-        res.status(500).json({ msg: err.message });
-    }
+const isAuth = (req, res, next) => {
+    if (!req.session.user) return res.status(401).json({ msg: 'Unauthorized Access' });
+    next();
 };
 
-/**
- * Middleware: isAdmin
- * Ensures logged in user is an admin.
- */
 const isAdmin = (req, res, next) => {
-    if (req.user && req.user.role === 'admin') {
-        return next();
+    if (!req.session.user || req.session.user.role !== 'admin') {
+        return res.status(403).json({ msg: 'Admin Access Only' });
     }
-    return res.status(403).json({ msg: 'Forbidden: Admin access required' });
+    next();
 };
 
-// Helper to sanitize user object for frontend
-const sanitizeUser = (user) => ({
-    id: user._id,
-    name: user.name,
-    email: user.email,
-    role: user.role,
-    studentId: user.studentId,
-    profilePhoto: user.profilePhoto,
-    department: user.department
-});
-
 // ==========================================
-// 7. GENERAL AUTH & API ROUTES
+// 7. DATABASE SEEDING FUNCTION
 // ==========================================
+async function seedDatabase() {
+    try {
+        const adminExists = await User.findOne({ role: 'admin' });
+        if (!adminExists) {
+            const admin = new User({
+                name: 'JavaGoat Admin',
+                email: 'admin@javagoat.com',
+                password: await bcrypt.hash('admin123', 10),
+                role: 'admin'
+            });
+            await admin.save();
+            console.log('[Seed] Admin created: admin@javagoat.com / admin123');
+        }
 
-/**
- * @route   GET /
- * @desc    Render Main EJS View
- * @access  Public
- */
-app.get('/', async (req, res) => {
-    let user = null;
-    if (req.session.userId) {
-        user = await User.findById(req.session.userId).populate('department');
+        const studentExists = await User.findOne({ role: 'student' });
+        if (!studentExists) {
+            let dept = await Department.findOne({ name: 'Computer Science' });
+            if (!dept) dept = await Department.create({ name: 'Computer Science' });
+
+            const student = new User({
+                name: 'John Student',
+                email: 'student@javagoat.com',
+                password: await bcrypt.hash('student123', 10),
+                role: 'student',
+                department: dept._id
+            });
+            await student.save(); // Triggers ST0001 hook
+            console.log('[Seed] Student created: student@javagoat.com / student123');
+
+            const exam = new Exam({
+                title: 'Java Fundamentals',
+                description: 'Test your basic Java knowledge',
+                department: dept._id,
+                duration: 30,
+                passingPercentage: 50,
+                createdBy: (await User.findOne({ role: 'admin' }))._id,
+                isActive: true,
+                questions: [
+                    {
+                        type: 'mcq',
+                        questionText: 'What does JVM stand for?',
+                        options: ['Java Virtual Machine', 'Java Variable Method', 'Just View Mode', 'None'],
+                        correctAnswer: 'Java Virtual Machine',
+                        marks: 10
+                    },
+                    {
+                        type: 'file',
+                        questionText: 'Upload a .txt file explaining OOP concepts',
+                        marks: 10
+                    }
+                ]
+            });
+            await exam.save();
+
+            await Video.create({ title: 'Intro to Java', youtubeUrl: 'https://www.youtube.com/watch?v=grEKMHGYyns' });
+            const adminId = (await User.findOne({ role: 'admin' }))._id;
+            await Message.create({
+                subject: 'Welcome!',
+                body: 'Welcome to JavaGoat Portal. Start your first exam!',
+                toStudent: student._id,
+                fromAdmin: adminId
+            });
+            console.log('[Seed] Exam, Video, and Message seeded.');
+        }
+    } catch (err) {
+        console.error('[Seed] Error:', err);
     }
-    res.render('index', { user });
-});
+}
 
-/**
- * @route   POST /api/register
- * @desc    Register new user
- * @access  Public
- */
+// ==========================================
+// 8. GENERAL AUTH & API ROUTES
+// ==========================================
+
+// Register
 app.post('/api/register', async (req, res) => {
     try {
         const { name, email, password, role, department } = req.body;
-        
-        if (!name || !email || !password) {
-            return res.status(400).json({ msg: 'Name, email, and password are required' });
-        }
+        if (!name || !email || !password) return res.status(400).json({ msg: 'Missing required fields' });
+        const existing = await User.findOne({ email });
+        if (existing) return res.status(400).json({ msg: 'Email already registered' });
 
-        const existingUser = await User.findOne({ email });
-        if (existingUser) {
-            return res.status(400).json({ msg: 'Email already registered' });
-        }
-
+        const hashed = await bcrypt.hash(password, 10);
         const user = new User({
-            name,
-            email,
-            password,
+            name, email, password: hashed,
             role: role || 'student',
-            department
+            department: department || null
         });
-
         await user.save();
-        req.session.userId = user._id;
-
-        res.status(201).json({ 
-            msg: 'Registration successful', 
-            user: sanitizeUser(user) 
-        });
+        res.status(201).json({ msg: 'User registered successfully' });
     } catch (err) {
-        res.status(500).json({ msg: err.message });
+        res.status(500).json({ msg: 'Server error', error: err.message });
     }
 });
 
-/**
- * @route   POST /api/login
- * @desc    Login user
- * @access  Public
- */
+// Login
 app.post('/api/login', async (req, res) => {
     try {
         const { email, password } = req.body;
-        
-        const user = await User.findOne({ email }).populate('department');
-        if (!user) {
-            return res.status(400).json({ msg: 'Invalid credentials' });
-        }
+        const user = await User.findOne({ email });
+        if (!user) return res.status(400).json({ msg: 'Invalid credentials' });
 
         const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) {
-            return res.status(400).json({ msg: 'Invalid credentials' });
-        }
+        if (!isMatch) return res.status(400).json({ msg: 'Invalid credentials' });
 
-        req.session.userId = user._id;
-        res.json({ 
-            msg: 'Login successful', 
-            user: sanitizeUser(user) 
-        });
+        req.session.user = {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            studentId: user.studentId,
+            profilePhoto: user.profilePhoto
+        };
+        res.json({ msg: 'Login successful', user: req.session.user });
     } catch (err) {
-        res.status(500).json({ msg: err.message });
+        res.status(500).json({ msg: 'Server error' });
     }
 });
 
-/**
- * @route   POST /api/logout
- * @desc    Logout user
- * @access  Private
- */
-app.post('/api/logout', isAuth, (req, res) => {
-    req.session.destroy((err) => {
+// Logout
+app.post('/api/logout', (req, res) => {
+    req.session.destroy(err => {
         if (err) return res.status(500).json({ msg: 'Logout failed' });
         res.clearCookie('connect.sid');
         res.json({ msg: 'Logged out successfully' });
     });
 });
 
-/**
- * @route   POST /api/user/profile
- * @desc    Update user profile (Base64 photo)
- * @access  Private
- */
+// Update Profile (Base64 Photo)
 app.post('/api/user/profile', isAuth, async (req, res) => {
     try {
         const { profilePhoto, name } = req.body;
-        if (name) req.user.name = name;
-        if (profilePhoto) req.user.profilePhoto = profilePhoto;
-        await req.user.save();
-        res.json({ msg: 'Profile updated', user: sanitizeUser(req.user) });
+        const update = {};
+        if (profilePhoto) update.profilePhoto = profilePhoto;
+        if (name) update.name = name;
+
+        const user = await User.findByIdAndUpdate(req.session.user.id, update, { new: true });
+        req.session.user.name = user.name;
+        req.session.user.profilePhoto = user.profilePhoto;
+        res.json({ msg: 'Profile updated', user: req.session.user });
     } catch (err) {
-        res.status(500).json({ msg: err.message });
+        res.status(500).json({ msg: 'Update failed' });
     }
 });
 
-/**
- * @route   GET /api/departments
- * @desc    Public fetch departments for dropdowns
- * @access  Public
- */
+// Get Departments (Public)
 app.get('/api/departments', async (req, res) => {
     try {
-        const departments = await Department.find().sort({ name: 1 });
-        res.json(departments);
+        const depts = await Department.find().sort({ name: 1 });
+        res.json(depts);
     } catch (err) {
-        res.status(500).json({ msg: err.message });
+        res.status(500).json({ msg: 'Failed to fetch departments' });
     }
 });
 
 // ==========================================
-// 8. ADMIN ROLE FEATURES
+// 9. ADMIN ROLE FEATURES
 // ==========================================
 
-/**
- * @route   GET /api/admin/dashboard
- * @desc    Get aggregate data for charts
- * @access  Admin
- */
-app.get('/api/admin/dashboard', isAuth, isAdmin, async (req, res) => {
+// Admin Dashboard Aggregation
+app.get('/api/admin/dashboard', isAdmin, async (req, res) => {
     try {
-        const passFail = await Submission.aggregate([
-            { $match: { isSubmitted: true } },
-            { $group: { _id: '$passed', count: { $sum: 1 } } }
-        ]);
-
-        const avgScores = await Submission.aggregate([
-            { $match: { isSubmitted: true } },
-            { $group: { _id: '$exam', avgPercentage: { $avg: '$percentage' } } }
-        ]);
-
-        const exams = await Exam.find().populate('department');
-        const users = await User.find();
+        const submissions = await Submission.find().populate('exam', 'title');
+        const passCount = submissions.filter(s => s.passed).length;
+        const failCount = submissions.length - passCount;
         
+        // Average scores per exam
+        const examScores = {};
+        submissions.forEach(s => {
+            if (!examScores[s.exam.title]) examScores[s.exam.title] = { total: 0, count: 0 };
+            examScores[s.exam.title].total += s.percentage;
+            examScores[s.exam.title].count += 1;
+        });
+        const avgScores = Object.keys(examScores).map(title => ({
+            exam: title,
+            avg: examScores[title].count ? (examScores[title].total / examScores[title].count).toFixed(2) : 0
+        }));
+
         res.json({
-            passFail,
-            avgScores,
-            totalExams: exams.length,
-            totalUsers: users.length
+            passCount, failCount, avgScores,
+            totalExams: await Exam.countDocuments(),
+            totalStudents: await User.countDocuments({ role: 'student' })
         });
     } catch (err) {
-        res.status(500).json({ msg: err.message });
+        res.status(500).json({ msg: 'Dashboard fetch failed' });
     }
 });
 
-/**
- * @route   CRUD /api/admin/departments
- * @desc    Manage Departments
- * @access  Admin
- */
-app.get('/api/admin/departments', isAuth, isAdmin, async (req, res) => {
+// CRUD Departments
+app.post('/api/admin/departments', isAdmin, async (req, res) => {
+    try {
+        const dept = new Department({ name: req.body.name });
+        await dept.save();
+        res.status(201).json(dept);
+    } catch (err) { res.status(500).json({ msg: err.message }); }
+});
+app.get('/api/admin/departments', isAdmin, async (req, res) => {
     res.json(await Department.find());
 });
-app.post('/api/admin/departments', isAuth, isAdmin, async (req, res) => {
-    try {
-        const dep = new Department({ name: req.body.name });
-        await dep.save();
-        res.status(201).json(dep);
-    } catch (err) { res.status(500).json({ msg: err.message }); }
-});
-app.delete('/api/admin/departments/:id', isAuth, isAdmin, async (req, res) => {
-    try {
-        await Department.findByIdAndDelete(req.params.id);
-        res.json({ msg: 'Department deleted' });
-    } catch (err) { res.status(500).json({ msg: err.message }); }
+app.delete('/api/admin/departments/:id', isAdmin, async (req, res) => {
+    await Department.findByIdAndDelete(req.params.id);
+    res.json({ msg: 'Deleted' });
 });
 
-/**
- * @route   CRUD /api/admin/exams
- * @desc    Manage Exams
- * @access  Admin
- */
-app.get('/api/admin/exams', isAuth, isAdmin, async (req, res) => {
-    res.json(await Exam.find().populate('department'));
-});
-app.post('/api/admin/exams', isAuth, isAdmin, async (req, res) => {
+// CRUD Exams
+app.post('/api/admin/exams', isAdmin, async (req, res) => {
     try {
-        const exam = new Exam({ ...req.body, createdBy: req.user._id });
+        const exam = new Exam({ ...req.body, createdBy: req.session.user.id });
         await exam.save();
         res.status(201).json(exam);
     } catch (err) { res.status(500).json({ msg: err.message }); }
 });
-app.put('/api/admin/exams/:id', isAuth, isAdmin, async (req, res) => {
-    try {
-        const exam = await Exam.findByIdAndUpdate(req.params.id, req.body, { new: true });
-        res.json(exam);
-    } catch (err) { res.status(500).json({ msg: err.message }); }
+app.get('/api/admin/exams', isAdmin, async (req, res) => {
+    res.json(await Exam.find().populate('department', 'name'));
 });
-app.delete('/api/admin/exams/:id', isAuth, isAdmin, async (req, res) => {
-    try {
-        await Exam.findByIdAndDelete(req.params.id);
-        res.json({ msg: 'Exam deleted' });
-    } catch (err) { res.status(500).json({ msg: err.message }); }
+app.delete('/api/admin/exams/:id', isAdmin, async (req, res) => {
+    await Exam.findByIdAndDelete(req.params.id);
+    res.json({ msg: 'Exam deleted' });
 });
 
-/**
- * @route   POST /api/admin/exams/:id/questions
- * @desc    Add questions to exam
- * @access  Admin
- */
-app.post('/api/admin/exams/:id/questions', isAuth, isAdmin, async (req, res) => {
+// Post Questions to Exam
+app.post('/api/admin/exams/:id/questions', isAdmin, async (req, res) => {
     try {
         const exam = await Exam.findById(req.params.id);
         if (!exam) return res.status(404).json({ msg: 'Exam not found' });
         exam.questions.push(req.body);
         await exam.save();
-        res.json(exam);
+        res.status(201).json(exam);
     } catch (err) { res.status(500).json({ msg: err.message }); }
 });
 
-/**
- * @route   GET /api/admin/exams/:id/submissions
- * @desc    Get submissions for an exam
- * @access  Admin
- */
-app.get('/api/admin/exams/:id/submissions', isAuth, isAdmin, async (req, res) => {
+// Get Submissions for Exam
+app.get('/api/admin/exams/:id/submissions', isAdmin, async (req, res) => {
     try {
-        const subs = await Submission.find({ exam: req.params.id })
-            .populate('user')
-            .populate('exam');
+        const subs = await Submission.find({ exam: req.params.id }).populate('user', 'name studentId');
         res.json(subs);
-    } catch (err) { res.status(500).json({ msg: err.message }); }
+    } catch (err) { res.status(500).json({ msg: 'Fetch failed' }); }
 });
 
-/**
- * @route   PUT /api/admin/submissions/:id/grade
- * @desc    Manual grade override
- * @access  Admin
- */
-app.put('/api/admin/submissions/:id/grade', isAuth, isAdmin, async (req, res) => {
+// Grade Submission (Manual Override)
+app.put('/api/admin/submissions/:id/grade', isAdmin, async (req, res) => {
     try {
+        const { score, passed } = req.body;
         const sub = await Submission.findById(req.params.id).populate('exam');
-        if (!sub) return res.status(404).json({ msg: 'Submission not found' });
+        if (!sub) return res.status(404).json({ msg: 'Not found' });
         
-        sub.manualGradeOverride = req.body.manualGradeOverride;
-        sub.score = req.body.manualGradeOverride;
-        sub.percentage = sub.totalMarks > 0 ? (sub.score / sub.totalMarks) * 100 : 0;
-        sub.passed = sub.percentage >= (sub.exam.passingPercentage || 50);
-        
+        sub.score = score;
+        sub.percentage = sub.totalMarks ? (score / sub.totalMarks) * 100 : 0;
+        sub.passed = passed !== undefined ? passed : (sub.percentage >= sub.exam.passingPercentage);
+        sub.needsManualGrading = false;
         await sub.save();
         res.json(sub);
-    } catch (err) { res.status(500).json({ msg: err.message }); }
+    } catch (err) { res.status(500).json({ msg: 'Grade update failed' }); }
 });
 
-/**
- * @route   CRUD /api/admin/videos
- * @desc    Manage Videos
- * @access  Admin
- */
-app.post('/api/admin/videos', isAuth, isAdmin, async (req, res) => {
-    try {
-        const vid = new Video(req.body);
-        await vid.save();
-        res.status(201).json(vid);
-    } catch (err) { res.status(500).json({ msg: err.message }); }
-});
-app.delete('/api/admin/videos/:id', isAuth, isAdmin, async (req, res) => {
-    try {
-        await Video.findByIdAndDelete(req.params.id);
-        res.json({ msg: 'Video deleted' });
-    } catch (err) { res.status(500).json({ msg: err.message }); }
-});
-
-/**
- * @route   POST /api/admin/messages
- * @desc    Send message to student
- * @access  Admin
- */
-app.post('/api/admin/messages', isAuth, isAdmin, async (req, res) => {
+// Send Message
+app.post('/api/admin/messages', isAdmin, async (req, res) => {
     try {
         const msg = new Message({
             subject: req.body.subject,
             body: req.body.body,
             toStudent: req.body.toStudent,
-            fromAdmin: req.user._id
+            fromAdmin: req.session.user.id
         });
         await msg.save();
         res.status(201).json(msg);
     } catch (err) { res.status(500).json({ msg: err.message }); }
 });
 
-// ==========================================
-// 9. STUDENT ROLE FEATURES
-// ==========================================
-
-/**
- * @route   GET /api/student/dashboard
- * @desc    Fetch student dashboard data
- * @access  Student
- */
-app.get('/api/student/dashboard', isAuth, async (req, res) => {
+// CRUD Videos
+app.post('/api/admin/videos', isAdmin, async (req, res) => {
     try {
-        const exams = await Exam.find({ 
-            isActive: true, 
-            department: req.user.department 
-        }).populate('department');
-        
-        const submissions = await Submission.find({ 
-            user: req.user._id, 
-            isSubmitted: true 
-        }).populate('exam');
-        
-        const messages = await Message.find({ toStudent: req.user._id });
-        
-        res.json({ 
-            exams, 
-            submissions, 
-            inboxCount: messages.length 
-        });
-    } catch (err) {
-        res.status(500).json({ msg: err.message });
-    }
+        const vid = new Video(req.body);
+        await vid.save();
+        res.status(201).json(vid);
+    } catch (err) { res.status(500).json({ msg: err.message }); }
+});
+app.get('/api/admin/videos', isAdmin, async (req, res) => {
+    res.json(await Video.find());
+});
+app.delete('/api/admin/videos/:id', isAdmin, async (req, res) => {
+    await Video.findByIdAndDelete(req.params.id);
+    res.json({ msg: 'Video deleted' });
 });
 
-/**
- * @route   POST /api/student/exams/:id/start
- * @desc    Start an exam (creates submission)
- * @access  Student
- */
+// ==========================================
+// 10. STUDENT ROLE FEATURES
+// ==========================================
+
+// Student Dashboard
+app.get('/api/student/dashboard', isAuth, async (req, res) => {
+    try {
+        const activeExams = await Exam.find({ isActive: true }).populate('department', 'name');
+        const previousSubs = await Submission.find({ user: req.session.user.id, isSubmitted: true }).populate('exam', 'title');
+        const inboxCount = await Message.countDocuments({ toStudent: req.session.user.id, isRead: false });
+        res.json({ activeExams, previousSubs, inboxCount });
+    } catch (err) { res.status(500).json({ msg: 'Dashboard fetch failed' }); }
+});
+
+// Start Exam
 app.post('/api/student/exams/:id/start', isAuth, async (req, res) => {
     try {
         const exam = await Exam.findById(req.params.id);
         if (!exam) return res.status(404).json({ msg: 'Exam not found' });
+        
+        const existing = await Submission.findOne({ exam: exam._id, user: req.session.user.id, isSubmitted: false });
+        if (existing) return res.json(existing); // Resume
 
-        // Check if already started but not submitted
-        const existing = await Submission.findOne({ 
-            exam: exam._id, 
-            user: req.user._id, 
-            isSubmitted: false 
-        });
-        if (existing) return res.json(existing);
+        const totalMarks = exam.questions.reduce((sum, q) => sum + q.marks, 0);
+        const needsManual = exam.questions.some(q => q.type === 'file');
 
-        const totalMarks = exam.questions.reduce((acc, q) => acc + (q.marks || 0), 0);
-        const needsManualGrading = exam.questions.some(q => q.type === 'file');
-
-        const submission = new Submission({
+        const sub = new Submission({
             exam: exam._id,
-            user: req.user._id,
+            user: req.session.user.id,
             totalMarks,
-            needsManualGrading,
-            startedAt: new Date(),
-            answers: exam.questions.map((q, index) => ({ questionIndex: index }))
+            needsManualGrading: needsManual,
+            answers: exam.questions.map((_, idx) => ({ questionIndex: idx }))
         });
-
-        await submission.save();
-        res.status(201).json(submission);
-    } catch (err) {
-        res.status(500).json({ msg: err.message });
-    }
+        await sub.save();
+        res.status(201).json(sub);
+    } catch (err) { res.status(500).json({ msg: err.message }); }
 });
 
-/**
- * @route   POST /api/student/submissions/:id/submit
- * @desc    Submit exam answers
- * @access  Student
- */
+// Submit Exam
 app.post('/api/student/submissions/:id/submit', isAuth, async (req, res) => {
     try {
         const sub = await Submission.findById(req.params.id).populate('exam');
         if (!sub) return res.status(404).json({ msg: 'Submission not found' });
+        
+        sub.answers = req.body.answers || sub.answers;
+        sub.submittedAt = new Date();
+        sub.timeTaken = Math.floor((sub.submittedAt - sub.startedAt) / 1000);
+        sub.isSubmitted = true;
 
-        // Calculate MCQ Score
-        let mcqScore = 0;
-        sub.exam.questions.forEach((q, i) => {
-            const ans = sub.answers.find(a => a.questionIndex === i);
+        let autoScore = 0;
+        sub.exam.questions.forEach((q, idx) => {
+            const ans = sub.answers.find(a => a.questionIndex === idx);
             if (q.type === 'mcq' && ans && ans.selectedAnswer === q.correctAnswer) {
-                mcqScore += (q.marks || 0);
+                autoScore += q.marks;
             }
         });
 
-        sub.score = mcqScore;
-        sub.percentage = sub.totalMarks > 0 ? (sub.score / sub.totalMarks) * 100 : 0;
-        sub.passed = sub.percentage >= (sub.exam.passingPercentage || 50);
-        sub.isSubmitted = true;
-        sub.submittedAt = new Date();
-        sub.timeTaken = Math.floor((sub.submittedAt - sub.startedAt) / 1000);
-
-        // Merge client answers
-        if (req.body.answers) {
-            req.body.answers.forEach(newAns => {
-                const oldAns = sub.answers.find(a => a.questionIndex === newAns.questionIndex);
-                if (oldAns) {
-                    oldAns.selectedAnswer = newAns.selectedAnswer || oldAns.selectedAnswer;
-                    oldAns.answerFile = newAns.answerFile || oldAns.answerFile;
-                }
-            });
+        sub.score = autoScore;
+        sub.percentage = sub.totalMarks ? (autoScore / sub.totalMarks) * 100 : 0;
+        if (!sub.needsManualGrading) {
+            sub.passed = sub.percentage >= sub.exam.passingPercentage;
         }
-
+        
         await sub.save();
         res.json(sub);
-    } catch (err) {
-        res.status(500).json({ msg: err.message });
-    }
+    } catch (err) { res.status(500).json({ msg: err.message }); }
 });
 
-/**
- * @route   GET /api/messages
- * @desc    Get student messages
- * @access  Student
- */
+// Get Messages & Videos
 app.get('/api/messages', isAuth, async (req, res) => {
-    try {
-        const msgs = await Message.find({ toStudent: req.user._id });
-        res.json(msgs);
-    } catch (err) { res.status(500).json({ msg: err.message }); }
+    const msgs = await Message.find({ toStudent: req.session.user.id }).sort({ createdAt: -1 });
+    res.json(msgs);
 });
-
-/**
- * @route   GET /api/videos
- * @desc    Get all videos
- * @access  Private
- */
 app.get('/api/videos', isAuth, async (req, res) => {
-    try {
-        const vids = await Video.find();
-        res.json(vids);
-    } catch (err) { res.status(500).json({ msg: err.message }); }
+    res.json(await Video.find());
 });
 
 // ==========================================
-// 10. SERVER START
+// 11. EJS RENDER ROUTE
+// ==========================================
+app.get('/', (req, res) => {
+    res.render('index', { user: req.session.user || null });
+});
+
+// 404 Handler
+app.use((req, res) => {
+    res.status(404).send('Route not found');
+});
+
+// ==========================================
+// 12. START SERVER
 // ==========================================
 app.listen(PORT, () => {
-    console.log(`[SERVER] JavaGoat Exam Portal running on port ${PORT}`);
+    console.log(`[Server] JavaGoat Exam Portal running on port ${PORT}`);
 });
