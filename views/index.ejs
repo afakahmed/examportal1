@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JavaGoat Exam Portal</title>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --theme-dark: #0f5298;
+      --theme-light: #1665b5;
+      --bg-gray: #f2f5f7;
+      --text-dark: #333;
+      --text-muted: #777;
+      --green: #7bb033;
+      --orange: #f28c04;
+      --teal: #33b89e;
+      --red: #d93025;
+      --shadow: 0 4px 15px rgba(0,0,0,0.1);
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Poppins', sans-serif; }
+    body { background: var(--bg-gray); color: var(--text-dark); }
+    
+    /* Auth View */
+    #auth-view { display: flex; justify-content: center; align-items: center; height: 100vh; background: var(--theme-dark); }
+    .auth-box { background: white; padding: 2rem; border-radius: var(--radius); box-shadow: var(--shadow); width: 400px; }
+    .auth-tabs { display: flex; margin-bottom: 1.5rem; border-radius: 8px; overflow: hidden; }
+    .auth-tab { flex: 1; text-align: center; padding: 1rem; cursor: pointer; background: var(--bg-gray); font-weight: 600; }
+    .auth-tab.active { background: var(--theme-light); color: white; }
+    .form-group { margin-bottom: 1rem; }
+    .form-group label { display: block; margin-bottom: 0.5rem; color: var(--text-muted); font-size: 0.9rem; }
+    .form-group input, .form-group select, .form-group textarea { width: 100%; padding: 0.75rem; border: 1px solid #ddd; border-radius: 8px; outline: none; }
+    .form-group input:focus, .form-group select:focus { border-color: var(--theme-light); }
+    .btn { padding: 0.75rem 1.5rem; background: var(--theme-light); color: white; border: none; border-radius: 8px; cursor: pointer; width: 100%; font-weight: 600; font-size: 1rem; transition: 0.3s; }
+    .btn:hover { background: var(--theme-dark); }
+    
+    /* Main App */
+    #app-view { display: none; }
+    .header { display: flex; justify-content: space-between; align-items: center; padding: 1rem 2rem; background: white; box-shadow: var(--shadow); }
+    .logo { font-size: 1.5rem; font-weight: 700; color: var(--theme-dark); }
+    .pills { display: flex; gap: 1rem; align-items: center; }
+    .pill { padding: 0.5rem 1rem; border-radius: 20px; color: white; font-size: 0.9rem; font-weight: 500; }
+    .pill-green { background: linear-gradient(135deg, var(--green), #5a851f); }
+    .pill-orange { background: linear-gradient(135deg, var(--orange), #d97503); }
+    .pill-teal { background: linear-gradient(135deg, var(--teal), #248b7b); cursor: pointer; }
+    .sub-header { background: var(--theme-dark); color: white; padding: 0.75rem 2rem; font-size: 0.9rem; }
+    .layout { display: flex; }
+    .sidebar { width: 260px; background: var(--theme-dark); height: calc(100vh - 110px); padding: 1rem 0; }
+    .nav-link { display: block; padding: 1rem 2rem; color: white; text-decoration: none; cursor: pointer; border-left: 4px solid transparent; font-weight: 500; transition: 0.2s; }
+    .nav-link:hover, .nav-link.active { background: var(--theme-light); border-left-color: var(--orange); }
+    
+    .content { flex: 1; padding: 2rem; overflow-y: auto; height: calc(100vh - 110px); }
+    .card { background: white; border-radius: var(--radius); padding: 1.5rem; box-shadow: var(--shadow); margin-bottom: 1.5rem; }
+    .card h3 { margin-bottom: 1rem; color: var(--theme-dark); }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; }
+    .stat-box { padding: 1.5rem; border-radius: var(--radius); color: white; box-shadow: var(--shadow); }
+    .stat-box.g1 { background: linear-gradient(135deg, var(--green), #5a851f); }
+    .stat-box.g2 { background: linear-gradient(135deg, var(--orange), #d97503); }
+    .stat-box.g3 { background: linear-gradient(135deg, var(--teal), #248b7b); }
+    .stat-box h3 { font-size: 1rem; margin-bottom: 0.5rem; opacity: 0.9; }
+    .stat-box p { font-size: 2.5rem; font-weight: 700; }
+    
+    /* Exam Taking */
+    .exam-header { display: flex; justify-content: space-between; align-items: center; background: var(--theme-dark); color: white; padding: 1rem 2rem; border-radius: var(--radius); margin-bottom: 1.5rem; }
+    .timer { color: var(--red); font-weight: 700; font-size: 1.2rem; background: white; padding: 0.25rem 0.75rem; border-radius: 8px; }
+    .exam-body { display: flex; gap: 1.5rem; }
+    .question-map { width: 250px; background: white; padding: 1.5rem; border-radius: var(--radius); box-shadow: var(--shadow); height: fit-content; }
+    .q-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 1rem; }
+    .q-box { height: 40px; display: flex; justify-content: center; align-items: center; background: var(--bg-gray); border-radius: 8px; cursor: pointer; font-weight: 600; transition: 0.2s; }
+    .q-box.answered { background: var(--green); color: white; }
+    .main-q { flex: 1; background: white; padding: 2rem; border-radius: var(--radius); box-shadow: var(--shadow); }
+    .option-item { display: block; padding: 1rem; border: 1px solid #ddd; border-radius: 8px; margin-bottom: 0.5rem; cursor: pointer; transition: 0.2s; }
+    .option-item:hover { border-color: var(--theme-light); }
+    .option-item.selected { background: var(--theme-light); color: white; border-color: var(--theme-light); }
+    img.preview { max-width: 100%; border-radius: 8px; margin-top: 1rem; box-shadow: var(--shadow); }
+    
+    .table { width: 100%; border-collapse: collapse; }
+    .table th, .table td { padding: 1rem; text-align: left; border-bottom: 1px solid #eee; }
+    .table th { background: var(--bg-gray); color: var(--theme-dark); }
+  </style>
+</head>
+<body>
+  <!-- Auth View -->
+  <div id="auth-view">
+    <div class="auth-box">
+      <div class="auth-tabs">
+        <div class="auth-tab active" onclick="toggleAuth('login')" id="tab-login">Login</div>
+        <div class="auth-tab" onclick="toggleAuth('register')" id="tab-register">Register</div>
+      </div>
+      <div id="login-form">
+        <div class="form-group"><label>Email</label><input type="email" id="login-email" placeholder="admin@test.com"></div>
+        <div class="form-group"><label>Password</label><input type="password" id="login-pass" placeholder="password"></div>
+        <button class="btn" onclick="login()">Login</button>
+      </div>
+      <div id="register-form" style="display:none;">
+        <div class="form-group"><label>Name</label><input type="text" id="reg-name"></div>
+        <div class="form-group"><label>Email</label><input type="email" id="reg-email"></div>
+        <div class="form-group"><label>Password</label><input type="password" id="reg-pass"></div>
+        <div class="form-group"><label>Role</label>
+          <select id="reg-role"><option value="student">Student</option><option value="admin">Admin</option></select>
+        </div>
+        <div class="form-group"><label>Department (Optional)</label><select id="reg-dept"></select></div>
+        <button class="btn" onclick="register()">Register</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main App View -->
+  <div id="app-view">
+    <div class="header">
+      <div class="logo"><i class="fa-solid fa-goat"></i> JavaGoat</div>
+      <div class="pills">
+        <div class="pill pill-green" id="pill-id">ID: --</div>
+        <div class="pill pill-orange" id="pill-name">Welcome, --</div>
+        <div class="pill pill-teal" onclick="app.logout()">Logout <i class="fa-solid fa-right-from-bracket"></i></div>
+      </div>
+    </div>
+    <div class="sub-header">
+      <span id="breadcrumb">Dashboard</span>
+    </div>
+    <div class="layout">
+      <div class="sidebar" id="sidebar"></div>
+      <div class="content" id="content"></div>
+    </div>
+  </div>
+
+<script>
+const app = {
+  user: <%- JSON.stringify(user || null) %>,
+  currentExam: null,
+  currentSub: null,
+  timer: null,
+  qFileBase64: null,
+  
+  init() {
+    if (this.user) {
+      document.getElementById('auth-view').style.display = 'none';
+      document.getElementById('app-view').style.display = 'block';
+      document.getElementById('pill-id').innerText = 'ID: ' + (this.user.studentId || 'ADMIN');
+      document.getElementById('pill-name').innerText = 'Welcome, ' + this.user.name;
+      if (this.user.role === 'admin') this.renderAdminSidebar();
+      else this.renderStudentSidebar();
+      this.navigate(this.user.role === 'admin' ? 'admin-dashboard' : 'student-dashboard');
+    }
+    this.loadDepartmentsForRegister();
+  },
+  
+  async loadDepartmentsForRegister() {
+    try {
+      const res = await fetch('/api/departments');
+      const deps = await res.json();
+      const sel = document.getElementById('reg-dept');
+      if(sel) sel.innerHTML = '<option value="">None</option>' + deps.map(d => `<option value="${d._id}">${d.name}</option>`).join('');
+    } catch(e) {}
+  },
+  
+  toggleAuth(tab) {
+    document.getElementById('tab-login').className = 'auth-tab' + (tab==='login'?' active':'');
+    document.getElementById('tab-register').className = 'auth-tab' + (tab==='register'?' active':'');
+    document.getElementById('login-form').style.display = tab==='login'?'block':'none';
+    document.getElementById('register-form').style.display = tab==='register'?'block':'none';
+  },
+  
+  async register() {
+    const payload = {
+      name: document.getElementById('reg-name').value,
+      email: document.getElementById('reg-email').value,
+      password: document.getElementById('reg-pass').value,
+      role: document.getElementById('reg-role').value,
+      department: document.getElementById('reg-dept').value
+    };
+    const res = await fetch('/api/register', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    if(res.ok) { alert('Registered! Please login.'); this.toggleAuth('login'); }
+    else { const e = await res.json(); alert(e.msg); }
+  },
+  
+  async login() {
+    const payload = { email: document.getElementById('login-email').value, password: document.getElementById('login-pass').value };
+    const res = await fetch('/api/login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    if(res.ok) { const data = await res.json(); this.user = data.user; window.location.reload(); }
+    else { const e = await res.json(); alert(e.msg); }
+  },
+  
+  async logout() {
+    await fetch('/api/logout', { method: 'POST' });
+    window.location.reload();
+  },
+  
+  renderStudentSidebar() {
+    document.getElementById('sidebar').innerHTML = `
+      <div class="nav-link active" onclick="app.navigate('student-dashboard')">Dashboard</div>
+      <div class="nav-link" onclick="app.navigate('student-exams')">My Exams</div>
+      <div class="nav-link" onclick="app.navigate('student-inbox')">Inbox</div>
+      <div class="nav-link" onclick="app.navigate('student-videos')">Videos</div>
+      <div class="nav-link" onclick="app.navigate('student-profile')">Profile</div>
+    `;
+  },
+  
+  renderAdminSidebar() {
+    document.getElementById('sidebar').innerHTML = `
+      <div class="nav-link active" onclick="app.navigate('admin-dashboard')">Dashboard</div>
+      <div class="nav-link" onclick="app.navigate('admin-departments')">Departments</div>
+      <div class="nav-link" onclick="app.navigate('admin-exams')">Exams</div>
+      <div class="nav-link" onclick="app.navigate('admin-videos')">Videos</div>
+      <div class="nav-link" onclick="app.navigate('admin-messages')">Messages</div>
+    `;
+  },
+  
+  navigate(view) {
+    document.querySelectorAll('.nav-link').forEach(el => el.classList.remove('active'));
+    const map = {
+      'student-dashboard':'Dashboard', 'student-exams':'My Exams', 'student-inbox':'Inbox', 'student-videos':'Videos', 'student-profile':'Profile',
+      'admin-dashboard':'Dashboard', 'admin-departments':'Departments', 'admin-exams':'Exams', 'admin-videos':'Videos', 'admin-messages':'Messages'
+    };
+    document.querySelectorAll('.nav-link').forEach(el => { if(el.innerText === map[view]) el.classList.add('active'); });
+    document.getElementById('breadcrumb').innerText = map[view] || view;
+    this[view]();
+  },
+  
+  // STUDENT VIEWS
+  async 'student-dashboard'() {
+    const res = await fetch('/api/student/dashboard');
+    const data = await res.json();
+    document.getElementById('content').innerHTML = `
+      <div class="grid-3">
+        <div class="stat-box g1"><h3>Wallet</h3><p>$${this.user.wallet || 0}</p></div>
+        <div class="stat-box g2"><h3>Inbox</h3><p>${data.inboxCount}</p></div>
+        <div class="stat-box g3"><h3>Exams Taken</h3><p>${data.subs.length}</p></div>
+      </div>
+      <div class="card"><h3>Activity Overview</h3><canvas id="lineChart" height="100"></canvas></div>
+    `;
+    const ctx = document.getElementById('lineChart').getContext('2d');
+    new Chart(ctx, { type: 'line', data: { labels: ['Jan','Feb','Mar','Apr','May','Jun'], datasets: [{ label: 'Performance %', data: data.subs.map(s=>s.percentage||0), borderColor: '#1665b5', fill:false }] } });
+  },
+
+  async 'student-profile'() {
+    document.getElementById('content').innerHTML = `
+      <div class="card" style="text-align:center; max-width:450px; margin:auto;">
+        <img src="${this.user.profilePhoto || 'https://via.placeholder.com/150'}" style="width:150px;height:150px;border-radius:50%;object-fit:cover;margin-bottom:1rem;">
+        <h3>${this.user.name}</h3>
+        <p style="color:var(--text-muted); margin-bottom:0.5rem;">${this.user.email}</p>
+        <p style="font-weight:600; color:var(--theme-dark);">ID: ${this.user.studentId || 'ADMIN'}</p>
+        <div style="margin-top:1.5rem; text-align:left;">
+          <label style="display:block; margin-bottom:0.5rem; font-weight:500;">Update Profile Photo</label>
+          <input type="file" id="prof-photo" onchange="app.uploadPhoto(this)">
+        </div>
+      </div>
+    `;
+  },
+
+  async uploadPhoto(input) {
+    const file = input.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      await fetch('/api/user/profile', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({profilePhoto: reader.result}) });
+      alert('Profile updated!'); window.location.reload();
+    };
+    reader.readAsDataURL(file);
+  },
+
+  async 'student-exams'() {
+    const res = await fetch('/api/student/dashboard');
+    const data = await res.json();
+    let html = `<div class="card"><table class="table"><tr><th>Title</th><th>Status</th><th>Action</th></tr>`;
+    data.activeExams.forEach(e => {
+      const sub = data.subs.find(s => s.isSubmitted && s.exam == e._id);
+      if(!sub) html += `<tr><td>${e.title}</td><td><span style="color:var(--orange);font-weight:600;">Pending</span></td><td><button class="btn" style="width:auto" onclick="app.startExam('${e._id}')">Start Exam</button></td></tr>`;
+      else html += `<tr><td>${e.title}</td><td><span style="color:var(--green);font-weight:600;">${sub.percentage ? sub.percentage.toFixed(1)+'%' : 'Graded'}</span></td><td>Completed</td></tr>`;
+    });
+    document.getElementById('content').innerHTML = html + `</table></div>`;
+  },
+
+  async startExam(id) {
+    const res = await fetch('/api/student/exams/'+id+'/start', { method:'POST' });
+    this.currentSub = await res.json();
+    const eRes = await fetch('/api/exams/'+id);
+    this.currentExam = await eRes.json();
+    this.renderExam();
+  },
+
+  renderExam() {
+    let qMap = `<div class="q-grid">`;
+    this.currentExam.questions.forEach((q, i) => {
+      const ans = this.currentSub.answers[i];
+      const isAns = (ans && (ans.selectedAnswer || ans.answerFile)) ? 'answered' : '';
+      qMap += `<div class="q-box ${isAns}" onclick="app.goToQuestion(${i})" id="qmap-${i}">${i+1}</div>`;
+    });
+    qMap += `</div><button class="btn" style="margin-top:1rem; background:var(--red);" onclick="app.submitExam()">Submit Exam</button>`;
+    
+    let qHtml = '';
+    this.currentExam.questions.forEach((q, i) => {
+      let content = `<h3 style="margin-bottom:1rem;">Q${i+1}: ${q.questionText}</h3>`;
+      if(q.questionFile) content += `<img src="${q.questionFile}" class="preview">`;
+      if(q.type === 'mcq') {
+        q.options.forEach(opt => {
+          const sel = this.currentSub.answers[i]?.selectedAnswer === opt ? 'selected' : '';
+          content += `<div class="option-item ${sel}" onclick="app.selectMCQ(event, ${i}, '${opt.replace(/'/g, "\\'")}')">${opt}</div>`;
+        });
+      } else {
+        content += `<div style="margin-top:1rem;"><input type="file" onchange="app.uploadAnswer(${i}, this)"></div>`;
+        if(this.currentSub.answers[i]?.answerFile) content += `<img src="${this.currentSub.answers[i].answerFile}" class="preview">`;
+      }
+      qHtml += `<div id="q-content-${i}" style="display:none;">${content}</div>`;
+    });
+
+    document.getElementById('content').innerHTML = `
+      <div class="exam-header">
+        <h2><i class="fa-solid fa-file-pen"></i> ${this.currentExam.title}</h2>
+        <div class="timer" id="timer">Time: ${this.currentExam.duration}:00</div>
+      </div>
+      <div class="exam-body">
+        <div class="question-map">${qMap}</div>
+        <div class="main-q" id="main-q-container">${qHtml}</div>
+      </div>
+    `;
+    this.currentQIndex = 0;
+    this.goToQuestion(0);
+    this.startTimer(this.currentExam.duration);
+  },
+
+  goToQuestion(i) {
+    document.querySelectorAll('.main-q > div').forEach(d => d.style.display = 'none');
+    document.getElementById('q-content-'+i).style.display = 'block';
+    this.currentQIndex = i;
+  },
+
+  selectMCQ(e, i, opt) {
+    this.currentSub.answers[i].selectedAnswer = opt;
+    document.querySelectorAll(`#q-content-${i} .option-item`).forEach(el => el.classList.remove('selected'));
+    e.currentTarget.classList.add('selected');
+    document.getElementById('qmap-'+i).classList.add('answered');
+  },
+
+  uploadAnswer(i, input) {
+    const file = input.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      this.currentSub.answers[i].answerFile = reader.result;
+      document.getElementById('qmap-'+i).classList.add('answered');
+      input.insertAdjacentHTML('afterend', `<img src="${reader.result}" class="preview">`);
+    };
+    reader.readAsDataURL(file);
+  },
+
+  startTimer(mins) {
+    let totalSec = mins * 60;
+    clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      totalSec--;
+      const m = String(Math.floor(totalSec/60)).padStart(2,'0');
+      const s = String(totalSec%60).padStart(2,'0');
+      const t = document.getElementById('timer');
+      if(t) t.innerText = `Time: ${m}:${s}`;
+      if(totalSec <= 0) { clearInterval(this.timer); this.submitExam(); }
+    }, 1000);
+  },
+
+  async submitExam() {
+    clearInterval(this.timer);
+    await fetch('/api/student/submissions/'+this.currentSub._id+'/submit', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({answers: this.currentSub.answers}) });
+    alert('Exam Submitted Successfully!');
+    this.navigate('student-exams');
+  },
+
+  // ADMIN VIEWS
+  async 'admin-dashboard'() {
+    const res = await fetch('/api/admin/dashboard');
+    const data = await res.json();
+    document.getElementById('content').innerHTML = `
+      <div class="grid-3" style="margin-bottom:1.5rem;">
+        <div class="stat-box g1"><h3>Total Exams</h3><p>${data.totalExams}</p></div>
+        <div class="stat-box g2"><h3>Avg Score</h3><p>${data.avgScore.toFixed(1)}%</p></div>
+        <div class="stat-box g3"><h3>Total Subs</h3><p>${data.passCount + data.failCount}</p></div>
+      </div>
+      <div class="card" style="width:48%; display:inline-block; margin-right:2%; vertical-align:top;"><canvas id="pieChart"></canvas></div>
+      <div class="card" style="width:48%; display:inline-block; vertical-align:top;"><canvas id="barChart"></canvas></div>
+    `;
+    new Chart(document.getElementById('pieChart'), { type:'pie', data:{ labels:['Pass','Fail'], datasets:[{ data:[data.passCount, data.failCount], backgroundColor:['#7bb033','#d93025'] }] } });
+    new Chart(document.getElementById('barChart'), { type:'bar', data:{ labels:['Avg Score'], datasets:[{ label:'%', data:[data.avgScore], backgroundColor:'#1665b5' }] } });
+  },
+
+  async 'admin-departments'() {
+    const res = await fetch('/api/admin/departments');
+    const deps = await res.json();
+    let html = `<div class="card"><h3>Add Department</h3><div class="form-group"><input type="text" id="dep-name" placeholder="Department Name"></div><button class="btn" style="width:auto" onclick="app.addDept()">Add Department</button></div>`;
+    html += `<div class="card"><table class="table"><tr><th>Name</th><th>Action</th></tr>`;
+    deps.forEach(d => html += `<tr><td>${d.name}</td><td><button class="btn" style="width:auto;background:var(--red)" onclick="app.delDept('${d._id}')">Delete</button></td></tr>`);
+    document.getElementById('content').innerHTML = html + `</table></div>`;
+  },
+
+  async addDept() {
+    const name = document.getElementById('dep-name').value;
+    await fetch('/api/admin/departments', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name}) });
+    this.navigate('admin-departments');
+  },
+
+  async delDept(id) {
+    await fetch('/api/admin/departments/'+id, { method:'DELETE' });
+    this.navigate('admin-departments');
+  },
+
+  async 'admin-exams'() {
+    const res = await fetch('/api/admin/exams');
+    const exams = await res.json();
+    let html = `<div class="card"><h3>Create Exam</h3>
+      <div class="form-group"><input type="text" id="ex-title" placeholder="Title"></div>
+      <div class="form-group"><input type="text" id="ex-desc" placeholder="Description"></div>
+      <div class="form-group"><input type="number" id="ex-dur" placeholder="Duration (mins)"></div>
+      <div class="form-group"><input type="number" id="ex-pass" placeholder="Passing %"></div>
+      <button class="btn" style="width:auto" onclick="app.addExam()">Create Exam</button></div>`;
+    html += `<div class="card"><table class="table"><tr><th>Title</th><th>Duration</th><th>Actions</th></tr>`;
+    exams.forEach(e => html += `<tr><td>${e.title}</td><td>${e.duration}m</td><td>
+      <button class="btn" style="width:auto;background:var(--teal);margin-right:0.5rem;" onclick="app.manageQuestions('${e._id}')">Questions</button>
+      <button class="btn" style="width:auto;background:var(--orange)" onclick="app.viewSubs('${e._id}')">Subs</button>
+    </td></tr>`);
+    document.getElementById('content').innerHTML = html + `</table></div>`;
+  },
+
+  async addExam() {
+    const payload = { title: document.getElementById('ex-title').value, description: document.getElementById('ex-desc').value, duration: document.getElementById('ex-dur').value, passingPercentage: document.getElementById('ex-pass').value };
+    await fetch('/api/admin/exams', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    this.navigate('admin-exams');
+  },
+
+  async manageQuestions(id) {
+    const eRes = await fetch('/api/exams/'+id);
+    const exam = await eRes.json();
+    let html = `<div class="card"><h3>Add Question to ${exam.title}</h3>
+      <select id="q-type" onchange="app.toggleQType()" style="margin-bottom:1rem; padding:0.5rem;"><option value="mcq">MCQ</option><option value="file">File</option></select>
+      <div class="form-group"><input type="text" id="q-text" placeholder="Question Text"></div>
+      <div id="mcq-fields">
+        <div class="form-group"><input type="text" id="q-opt1" placeholder="Option 1"></div>
+        <div class="form-group"><input type="text" id="q-opt2" placeholder="Option 2"></div>
+        <div class="form-group"><input type="text" id="q-opt3" placeholder="Option 3"></div>
+        <div class="form-group"><input type="text" id="q-correct" placeholder="Correct Answer"></div>
+      </div>
+      <div id="file-field" style="display:none;">
+        <div class="form-group"><input type="file" id="q-file" onchange="app.encodeQFile(this)"></div>
+      </div>
+      <div class="form-group"><input type="number" id="q-marks" placeholder="Marks"></div>
+      <button class="btn" style="width:auto" onclick="app.addQuestion('${id}')">Add Question</button></div>`;
+    html += `<div class="card"><h4>Existing Questions (${exam.questions.length})</h4><ul style="list-style:decimal; margin-left:1rem;">${exam.questions.map(q=>`<li style="margin-bottom:0.5rem;">${q.questionText} <span style="color:var(--text-muted); font-size:0.8rem;">[${q.type}]</span></li>`).join('')}</ul><button class="btn" style="width:auto; margin-top:1rem;" onclick="app.navigate('admin-exams')">Back to Exams</button></div>`;
+    document.getElementById('content').innerHTML = html;
+  },
+
+  toggleQType() {
+    const type = document.getElementById('q-type').value;
+    document.getElementById('mcq-fields').style.display = type==='mcq' ? 'block' : 'none';
+    document.getElementById('file-field').style.display = type==='file' ? 'block' : 'none';
+  },
+
+  encodeQFile(input) {
+    const file = input.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = () => { this.qFileBase64 = reader.result; };
+    reader.readAsDataURL(file);
+  },
+
+  async addQuestion(id) {
+    const type = document.getElementById('q-type').value;
+    const payload = { type, questionText: document.getElementById('q-text').value, marks: document.getElementById('q-marks').value };
+    if(type==='mcq') {
+      payload.options = [document.getElementById('q-opt1').value, document.getElementById('q-opt2').value, document.getElementById('q-opt3').value];
+      payload.correctAnswer = document.getElementById('q-correct').value;
+    } else {
+      payload.questionFile = this.qFileBase64 || '';
+    }
+    await fetch('/api/admin/exams/'+id+'/questions', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    this.qFileBase64 = null;
+    this.manageQuestions(id);
+  },
+
+  async viewSubs(id) {
+    const res = await fetch('/api/admin/exams/'+id+'/submissions');
+    const subs = await res.json();
+    let html = `<div class="card"><table class="table"><tr><th>Student</th><th>Score</th><th>Status</th><th>Action</th></tr>`;
+    subs.forEach(s => {
+      html += `<tr><td>${s.user ? s.user.name : 'N/A'}</td><td>${s.score || 'Pending'}</td><td>${s.isSubmitted ? '<span style="color:var(--green)">Graded</span>' : '<span style="color:var(--orange)">Pending</span>'}</td><td>`;
+      if(s.needsManualGrading && !s.isSubmitted) html += `<button class="btn" style="width:auto;background:var(--teal)" onclick="app.gradeSub('${s._id}', ${s.totalMarks})">Grade</button>`;
+      html += `</td></tr>`;
+    });
+    document.getElementById('content').innerHTML = html + `</table><button class="btn" style="width:auto; margin-top:1rem;" onclick="app.navigate('admin-exams')">Back</button></div>`;
+  },
+
+  async gradeSub(id, total) {
+    const score = prompt("Enter score out of " + total);
+    if(score !== null && !isNaN(score)) {
+      await fetch('/api/admin/submissions/'+id+'/grade', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({score:Number(score)}) });
+      alert('Graded successfully!'); window.location.reload();
+    }
+  },
+
+  async 'admin-videos'() {
+    const res = await fetch('/api/admin/videos');
+    const vids = await res.json();
+    let html = `<div class="card"><h3>Add Video</h3><div class="form-group"><input type="text" id="v-title" placeholder="Title"></div><div class="form-group"><input type="text" id="v-url" placeholder="YouTube URL"></div><button class="btn" style="width:auto" onclick="app.addVideo()">Add Video</button></div>`;
+    html += `<div class="card"><ul style="list-style:disc; margin-left:1.5rem;">${vids.map(v=>`<li style="margin-bottom:0.5rem;">${v.title} - <a href="${v.youtubeUrl}" target="_blank" style="color:var(--theme-light)">${v.youtubeUrl}</a></li>`).join('')}</ul></div>`;
+    document.getElementById('content').innerHTML = html;
+  },
+
+  async addVideo() {
+    const payload = { title: document.getElementById('v-title').value, youtubeUrl: document.getElementById('v-url').value };
+    await fetch('/api/admin/videos', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    this.navigate('admin-videos');
+  },
+
+  async 'admin-messages'() {
+    const sRes = await fetch('/api/students');
+    const students = await sRes.json();
+    document.getElementById('content').innerHTML = `
+      <div class="card"><h3>Send Message to Student</h3>
+      <div class="form-group"><select id="m-student">${students.map(s=>`<option value="${s._id}">${s.name}</option>`).join('')}</select></div>
+      <div class="form-group"><input type="text" id="m-subject" placeholder="Subject"></div>
+      <div class="form-group"><textarea id="m-body" rows="4" placeholder="Message Body"></textarea></div>
+      <button class="btn" style="width:auto" onclick="app.sendMsg()">Send Message</button></div>
+    `;
+  },
+
+  async sendMsg() {
+    const payload = { toStudent: document.getElementById('m-student').value, subject: document.getElementById('m-subject').value, body: document.getElementById('m-body').value };
+    await fetch('/api/admin/messages', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    alert('Message Sent!'); this.navigate('admin-dashboard');
+  },
+
+  async 'student-inbox'() {
+    const res = await fetch('/api/messages');
+    const msgs = await res.json();
+    let html = `<div class="card"><h3>Inbox</h3><ul style="list-style:none;">`;
+    if(msgs.length === 0) html += `<p>No messages.</p>`;
+    msgs.forEach(m => html += `<li style="margin-bottom:1.5rem; padding-bottom:1rem; border-bottom:1px solid #eee;"><strong style="color:var(--theme-dark); font-size:1.1rem;">${m.subject}</strong><br><span style="color:var(--text-muted);">${m.body}</span></li>`);
+    document.getElementById('content').innerHTML = html + `</ul></div>`;
+  },
+
+  async 'student-videos'() {
+    const res = await fetch('/api/videos');
+    const vids = await res.json();
+    let html = `<div class="card"><h3>Learning Videos</h3><ul style="list-style:none;">`;
+    if(vids.length === 0) html += `<p>No videos added.</p>`;
+    vids.forEach(v => html += `<li style="margin-bottom:1rem;"><strong>${v.title}</strong><br><a href="${v.youtubeUrl}" target="_blank" style="color:var(--theme-light); text-decoration:none;">${v.youtubeUrl} <i class="fa-solid fa-up-right-from-square"></i></a></li>`);
+    document.getElementById('content').innerHTML = html + `</ul></div>`;
+  }
+};
+
+// Initialize App
+app.init();
+</script>
+</body>
+</html>
